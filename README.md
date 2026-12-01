@@ -47,4 +47,4 @@ npm test
 | Orynbassar Nurpeiis | Milestone 3 pdf documentation and class Diagram |
 
 ## AI disclaimer
-AI assistance was used by Eralp in the frontend to clean up duplicate files/functions/scripts/stylesheets, and to write tests.
+AI assistance was used by Eralp in the frontend to clean up duplicate/redundant files/functions/scripts/stylesheets, and to write tests.
