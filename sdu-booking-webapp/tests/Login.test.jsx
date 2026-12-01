@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "../src/auth/AuthContext.jsx";
 import Login from "../src/pages/Login.jsx";
-import { stubLoginBackend } from "./fakeLogin.js";
+import { STAFF, saveSession, stubLoginBackend } from "./fakeLogin.js";
 
 function renderLogin() {
   return render(
@@ -86,12 +86,9 @@ describe("Login page", () => {
     expect(screen.getByLabelText("Password").value).toBe("");
   });
 
-  it("skips the form entirely when already logged in", () => {
-    localStorage.setItem(
-      "sdu.user",
-      JSON.stringify({ login: "staff01", name: "Staff 01", role: "staff" })
-    );
+  it("skips the form entirely when already logged in", async () => {
+    saveSession(STAFF);
     renderLogin();
-    expect(screen.getByText("rooms page")).toBeTruthy();
+    expect(await screen.findByText("rooms page")).toBeTruthy();
   });
 });

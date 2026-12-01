@@ -1,9 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { ApiError } from "../src/api.js";
 
-vi.mock("../src/api.js", () => ({ getBookings: vi.fn() }));
+vi.mock("../src/api.js", async (importOriginal) => ({
+  ApiError: (await importOriginal()).ApiError,
+  getBookings: vi.fn(),
+  createBooking: vi.fn(),
+  updateBookingStatus: vi.fn(),
+}));
 
-import { getBookings } from "../src/api.js";
+let currentUser = null;
+vi.mock("../src/auth/AuthContext.jsx", () => ({ useAuth: () => ({ user: currentUser }) }));
+
+import { createBooking, getBookings, updateBookingStatus } from "../src/api.js";
 import { BookingsProvider, useBookings } from "../src/bookings/BookingsContext.jsx";
 
 const ROOM = { id: 72, name: "F303" };
@@ -11,17 +20,12 @@ const TAKEN = { id: "72-1", start: "2026-11-03T09:30", end: "2026-11-03T10:20" }
 const REJECTED = { id: "72-2", start: "2026-11-03T10:30", end: "2026-11-03T11:20" };
 const FREE = { id: "72-3", start: "2026-11-03T11:30", end: "2026-11-03T12:20" };
 
-const SERVER_BOOKINGS = [
-  { id: 1, roomId: 72, roomName: "F303", ...pick(TAKEN), status: "confirmed" },
-  { id: 2, roomId: 72, roomName: "F303", ...pick(REJECTED), status: "rejected" },
-];
-
 const student = { login: "240107001", name: "Student 240107001", role: "student" };
-const staff = { login: "staff01", name: "Staff 01", role: "staff" };
 
-function pick({ start, end }) {
-  return { start, end };
-}
+const SERVER_BOOKINGS = [
+  { id: 1, roomId: 72, roomName: "F303", start: TAKEN.start, end: TAKEN.end, status: "confirmed", requestReason: null, userLogin: null },
+  { id: 2, roomId: 72, roomName: "F303", start: REJECTED.start, end: REJECTED.end, status: "rejected", requestReason: "club", userLogin: "240107001" },
+];
 
 const wrapper = ({ children }) => <BookingsProvider>{children}</BookingsProvider>;
 
@@ -31,47 +35,43 @@ async function setup() {
   return hook;
 }
 
-function reserve(hook, slot, user) {
-  let outcome;
-  act(() => {
-    outcome = hook.result.current.reserve(ROOM, slot, user);
-  });
-  return outcome;
-}
-
 beforeEach(() => {
-  getBookings.mockReset();
-  getBookings.mockResolvedValue(SERVER_BOOKINGS);
+  currentUser = student;
+  getBookings.mockReset().mockResolvedValue(SERVER_BOOKINGS);
+  createBooking.mockReset();
+  updateBookingStatus.mockReset();
 });
 
 describe("BookingsContext: loading", () => {
-  it("merges the backend's bookings and labels them as server bookings", async () => {
+  it("shows the backend's bookings as they are", async () => {
     const { result } = await setup();
-
-    expect(result.current.all).toHaveLength(2);
-    expect(result.current.all[0]).toMatchObject({
-      id: "server-1",
-      source: "server",
-      userLogin: null,
-      status: "confirmed",
-    });
+    expect(result.current.all).toEqual(SERVER_BOOKINGS);
   });
 
-  it("still works with local reservations when the backend call fails", async () => {
-    getBookings.mockRejectedValue(new Error("backend down"));
-    const hook = await setup();
+  it("mine = the bookings the backend says are this user's", async () => {
+    const { result } = await setup();
+    expect(result.current.mine.map((b) => b.id)).toEqual([2]);
+  });
 
-    expect(hook.result.current.error.message).toBe("backend down");
-    expect(reserve(hook, FREE, student).ok).toBe(true);
-    expect(hook.result.current.all).toHaveLength(1);
+  it("doesn't call the backend when nobody is logged in", async () => {
+    currentUser = null;
+    const { result } = await setup();
+    expect(getBookings).not.toHaveBeenCalled();
+    expect(result.current.all).toEqual([]);
+  });
+
+  it("reports the error when the backend call fails", async () => {
+    getBookings.mockRejectedValue(new Error("backend down"));
+    const { result } = await setup();
+    expect(result.current.error.message).toBe("backend down");
+    expect(result.current.all).toEqual([]);
   });
 });
 
 describe("BookingsContext: finding what is taken", () => {
-  it("finds an active backend booking by room, start and end", async () => {
+  it("finds an active booking by room, start and end", async () => {
     const { result } = await setup();
-    const found = result.current.findActive(72, TAKEN.start, TAKEN.end);
-    expect(found.id).toBe("server-1");
+    expect(result.current.findActive(72, TAKEN.start, TAKEN.end).id).toBe(1);
   });
 
   it("treats the room id as equal whether it is a number or a string", async () => {
@@ -92,114 +92,67 @@ describe("BookingsContext: finding what is taken", () => {
 });
 
 describe("BookingsContext: reserving", () => {
-  it("a student's reservation starts as pending", async () => {
+  it("sends roomId, slotId and the reason to the backend, then reloads", async () => {
+    const created = { id: 3, roomId: 72, roomName: "F303", start: FREE.start, end: FREE.end, status: "pending", userLogin: student.login };
+    createBooking.mockResolvedValue(created);
     const hook = await setup();
-    const outcome = reserve(hook, FREE, student);
+    getBookings.mockResolvedValue([...SERVER_BOOKINGS, created]);
 
-    expect(outcome.ok).toBe(true);
-    expect(outcome.booking).toMatchObject({
-      source: "local",
-      status: "pending",
-      userLogin: "240107001",
-      roomId: 72,
-      roomName: "F303",
-      start: FREE.start,
-      end: FREE.end,
+    let outcome;
+    await act(async () => {
+      outcome = await hook.result.current.reserve(ROOM, FREE, "study group");
     });
-    expect(hook.result.current.all).toHaveLength(3);
+
+    expect(createBooking).toHaveBeenCalledWith({ roomId: 72, slotId: "72-3", requestReason: "study group" });
+    expect(outcome).toEqual({ ok: true, booking: created });
+    await waitFor(() => expect(hook.result.current.findActive(72, FREE.start, FREE.end)?.id).toBe(3));
+    expect(getBookings).toHaveBeenCalledTimes(2);
   });
 
-  it("a staff reservation is confirmed immediately", async () => {
+  it("returns the backend's error, e.g. a slot someone just took", async () => {
+    createBooking.mockRejectedValue(new ApiError("Sorry, that slot was just taken.", 409));
     const hook = await setup();
-    expect(reserve(hook, FREE, staff).booking.status).toBe("confirmed");
-  });
 
-  it("the reserved slot is then reported as taken", async () => {
-    const hook = await setup();
-    reserve(hook, FREE, student);
-    expect(hook.result.current.findActive(72, FREE.start, FREE.end)).toBeDefined();
-  });
+    let outcome;
+    await act(async () => {
+      outcome = await hook.result.current.reserve(ROOM, FREE);
+    });
 
-  it("refuses to double-book a slot", async () => {
-    const hook = await setup();
-    reserve(hook, FREE, student);
-    const second = reserve(hook, FREE, staff);
-
-    expect(second.ok).toBe(false);
-    expect(second.error).toMatch(/taken/i);
-    expect(hook.result.current.all).toHaveLength(3);
-  });
-
-  it("refuses a slot already booked on the backend", async () => {
-    const hook = await setup();
-    expect(reserve(hook, TAKEN, student).ok).toBe(false);
-  });
-
-  it("allows a slot whose backend booking was rejected", async () => {
-    const hook = await setup();
-    expect(reserve(hook, REJECTED, student).ok).toBe(true);
+    expect(outcome).toEqual({ ok: false, error: "Sorry, that slot was just taken." });
+    await waitFor(() => expect(getBookings).toHaveBeenCalledTimes(2));
   });
 });
 
 describe("BookingsContext: changing status", () => {
-  it("approving moves a pending reservation to confirmed", async () => {
+  it("PATCHes the new status and reloads", async () => {
+    updateBookingStatus.mockResolvedValue({ ...SERVER_BOOKINGS[0], status: "cancelled" });
     const hook = await setup();
-    const { booking } = reserve(hook, FREE, student);
-    act(() => hook.result.current.setStatus(booking.id, "confirmed"));
 
-    const updated = hook.result.current.all.find((b) => b.id === booking.id);
-    expect(updated.status).toBe("confirmed");
+    let outcome;
+    await act(async () => {
+      outcome = await hook.result.current.setStatus(1, "cancelled");
+    });
+
+    expect(updateBookingStatus).toHaveBeenCalledWith(1, "cancelled");
+    expect(outcome.ok).toBe(true);
+    await waitFor(() => expect(getBookings).toHaveBeenCalledTimes(2));
   });
 
-  it("cancelling frees the slot so it can be booked again", async () => {
+  it("returns the backend's refusal (a student can't approve)", async () => {
+    updateBookingStatus.mockRejectedValue(new ApiError("Only staff can approve or reject", 403));
     const hook = await setup();
-    const { booking } = reserve(hook, FREE, student);
-    act(() => hook.result.current.setStatus(booking.id, "cancelled"));
 
-    expect(hook.result.current.findActive(72, FREE.start, FREE.end)).toBeUndefined();
-    expect(reserve(hook, FREE, staff).ok).toBe(true);
+    let outcome;
+    await act(async () => {
+      outcome = await hook.result.current.setStatus(2, "confirmed");
+    });
+    expect(outcome).toEqual({ ok: false, error: "Only staff can approve or reject" });
   });
 
-  it("rejecting also frees the slot", async () => {
+  it("stores nothing in the browser", async () => {
+    updateBookingStatus.mockResolvedValue({});
     const hook = await setup();
-    const { booking } = reserve(hook, FREE, student);
-    act(() => hook.result.current.setStatus(booking.id, "rejected"));
-    expect(hook.result.current.findActive(72, FREE.start, FREE.end)).toBeUndefined();
-  });
-
-  it("cannot change a backend booking (the backend is read-only)", async () => {
-    const { result } = await setup();
-    act(() => result.current.setStatus("server-1", "cancelled"));
-
-    const serverBooking = result.current.all.find((b) => b.id === "server-1");
-    expect(serverBooking.status).toBe("confirmed");
-  });
-});
-
-describe("BookingsContext: persistence", () => {
-  it("saves reservations in the browser", async () => {
-    const hook = await setup();
-    reserve(hook, FREE, student);
-
-    const saved = JSON.parse(localStorage.getItem("sdu.localBookings"));
-    expect(saved).toHaveLength(1);
-    expect(saved[0].userLogin).toBe("240107001");
-  });
-
-  it("a fresh page load still has them", async () => {
-    const first = await setup();
-    reserve(first, FREE, student);
-    first.unmount();
-
-    const second = await setup();
-    const local = second.result.current.all.filter((b) => b.source === "local");
-    expect(local).toHaveLength(1);
-    expect(local[0].start).toBe(FREE.start);
-  });
-
-  it("survives corrupted saved data", async () => {
-    localStorage.setItem("sdu.localBookings", "{broken");
-    const { result } = await setup();
-    expect(result.current.all).toHaveLength(2);
+    await act(() => hook.result.current.setStatus(1, "cancelled"));
+    expect(localStorage.length).toBe(0);
   });
 });

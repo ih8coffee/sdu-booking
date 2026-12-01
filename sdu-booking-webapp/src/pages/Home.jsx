@@ -15,12 +15,7 @@ export default function Home() {
   const navigate = useNavigate();
   const { user, isStaff } = useAuth();
   const rooms = useFetch(getRooms);
-  const { all } = useBookings();
-
-  const mine = useMemo(
-    () => all.filter((b) => b.source === "local" && b.userLogin === user.login),
-    [all, user.login]
-  );
+  const { all, mine } = useBookings();
 
   const stats = useMemo(() => {
     if (!rooms.data) return null;

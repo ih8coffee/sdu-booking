@@ -1,6 +1,5 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext.jsx";
 import { isActive, useBookings } from "../bookings/BookingsContext.jsx";
 import Status from "../components/Status.jsx";
 import StatusBadge from "../components/StatusBadge.jsx";
@@ -10,21 +9,21 @@ import { fmtWhen } from "../format";
 
 export default function MyBookings() {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const { all, loading, error, setStatus } = useBookings();
+  const { mine: unsorted, loading, error, setStatus } = useBookings();
+  const [notice, setNotice] = useState(null);
 
-  const mine = useMemo(
-    () =>
-      all
-        .filter((b) => b.source === "local" && b.userLogin === user.login)
-        .sort((a, b) => a.start.localeCompare(b.start)),
-    [all, user.login]
-  );
+  const mine = useMemo(() => [...unsorted].sort((a, b) => a.start.localeCompare(b.start)), [unsorted]);
+
+  const cancel = async (b) => {
+    const result = await setStatus(b.id, "cancelled");
+    setNotice(result.ok ? null : result.error);
+  };
 
   return (
     <section>
       <h2>My bookings</h2>
       <Status error={error} />
+      {notice && <div className="notice no">{notice}</div>}
       {loading && <SkeletonList count={3} />}
       {!loading && mine.length === 0 && <p className="muted">You have no reservations yet.</p>}
       {mine.length > 0 && (
@@ -39,7 +38,7 @@ export default function MyBookings() {
               <span className="slot-actions">
                 <StatusBadge status={b.status} />
                 {isActive(b) && (
-                  <button className="secondary" onClick={() => setStatus(b.id, "cancelled")}>
+                  <button className="secondary" onClick={() => cancel(b)}>
                     Cancel
                   </button>
                 )}
@@ -48,9 +47,6 @@ export default function MyBookings() {
           ))}
         </ul>
       )}
-      <p className="muted small">
-        Reservations are saved in this browser. The backend cannot store them yet.
-      </p>
       <div className="button-row">
         <button onClick={() => navigate("/rooms")}>Browse rooms</button>
       </div>

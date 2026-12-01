@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../src/auth/AuthContext.jsx";
-import { stubLoginBackend } from "./fakeLogin.js";
+import { STAFF, fakeToken, saveSession, stubLoginBackend } from "./fakeLogin.js";
 
 const wrapper = ({ children }) => <AuthProvider>{children}</AuthProvider>;
 const setup = () => renderHook(() => useAuth(), { wrapper });
@@ -50,7 +50,26 @@ describe("AuthContext", () => {
       role: "student",
     });
     expect(hook.result.current.isStudent).toBe(true);
-    expect(JSON.parse(localStorage.getItem("sdu.user")).login).toBe("240107001");
+  });
+
+  it("keeps only the backend's JWT in the browser, not the user object", async () => {
+    const hook = setup();
+    await login(hook, "student", "240107001", "student123");
+
+    expect(localStorage.getItem("sdu.token")).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(localStorage.getItem("sdu.user")).toBeNull();
+  });
+
+  it("refuses a login answer that has no token", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ result: 0, login: "240107001", role: "student", name: "S", token: null }),
+    });
+    const hook = setup();
+    const outcome = await login(hook, "student", "240107001", "student123");
+    expect(outcome.ok).toBe(false);
+    expect(hook.result.current.user).toBeNull();
   });
 
   it("logs a staff member in", async () => {
@@ -63,7 +82,8 @@ describe("AuthContext", () => {
   it("never stores the password", async () => {
     const hook = setup();
     await login(hook, "student", "240107001", "student123");
-    expect(localStorage.getItem("sdu.user")).not.toContain("student123");
+    const stored = Object.keys(localStorage).map((k) => localStorage.getItem(k)).join(" ");
+    expect(stored).not.toContain("student123");
   });
 
   it("rejects a wrong password", async () => {
@@ -72,7 +92,7 @@ describe("AuthContext", () => {
     expect(outcome.ok).toBe(false);
     expect(outcome.error).toMatch(/wrong id or password/i);
     expect(hook.result.current.user).toBeNull();
-    expect(localStorage.getItem("sdu.user")).toBeNull();
+    expect(localStorage.getItem("sdu.token")).toBeNull();
   });
 
   it("rejects an unknown id", async () => {
@@ -119,29 +139,81 @@ describe("AuthContext", () => {
     expect(hook.result.current.user).toBeNull();
   });
 
-  it("logout clears the user and the saved session", async () => {
+  it("logout ends the session on the backend and forgets the token", async () => {
     const hook = setup();
     await login(hook, "student", "240107001", "student123");
-    act(() => hook.result.current.logout());
+    const token = localStorage.getItem("sdu.token");
+    await act(() => hook.result.current.logout());
 
+    const [url, init] = fetchMock.mock.calls.at(-1);
+    expect(url).toMatch(/\/logout$/);
+    expect(init.headers.Authorization).toBe(`Bearer ${token}`);
     expect(hook.result.current.user).toBeNull();
-    expect(localStorage.getItem("sdu.user")).toBeNull();
+    expect(localStorage.getItem("sdu.token")).toBeNull();
   });
 
-  it("restores a saved session on load", () => {
-    localStorage.setItem(
-      "sdu.user",
-      JSON.stringify({ login: "staff01", name: "Staff 01", role: "staff" })
-    );
+  it("still logs out locally when the backend can't be reached", async () => {
+    const hook = setup();
+    await login(hook, "student", "240107001", "student123");
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await act(() => hook.result.current.logout());
+
+    expect(hook.result.current.user).toBeNull();
+    expect(localStorage.getItem("sdu.token")).toBeNull();
+  });
+
+  it("restores a saved session and confirms it with the backend", async () => {
+    saveSession(STAFF);
     const hook = setup();
     expect(hook.result.current.user.login).toBe("staff01");
+    expect(hook.result.current.checking).toBe(true);
+
+    await waitFor(() => expect(hook.result.current.checking).toBe(false));
     expect(hook.result.current.isStaff).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/bookings\?mine=true$/);
+    expect(init.headers.Authorization).toMatch(/^Bearer /);
+  });
+
+  it("drops a saved session the backend no longer knows", async () => {
+    const token = fakeToken(STAFF);
+    localStorage.setItem("sdu.token", token);
+    fetchMock = stubLoginBackend({ revoked: new Set([token]) });
+    const hook = setup();
+
+    await waitFor(() => expect(hook.result.current.user).toBeNull());
+    expect(localStorage.getItem("sdu.token")).toBeNull();
+  });
+
+  it("keeps the session if the backend is just unreachable", async () => {
+    saveSession(STAFF);
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const hook = setup();
+
+    await waitFor(() => expect(hook.result.current.checking).toBe(false));
+    expect(hook.result.current.user.login).toBe("staff01");
+  });
+
+  it("ignores an expired token without asking the backend", () => {
+    localStorage.setItem("sdu.token", fakeToken({ ...STAFF, exp: Math.floor(Date.now() / 1000) - 10 }));
+    const hook = setup();
+    expect(hook.result.current.user).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("ignores a corrupted saved session", () => {
-    localStorage.setItem("sdu.user", "{not json");
+  it("ignores a corrupted token", () => {
+    localStorage.setItem("sdu.token", "not-a-jwt");
     const hook = setup();
     expect(hook.result.current.user).toBeNull();
+    expect(localStorage.getItem("sdu.token")).toBeNull();
+  });
+
+  it("logs out when any request comes back 401", async () => {
+    const hook = setup();
+    await login(hook, "student", "240107001", "student123");
+    act(() => window.dispatchEvent(new Event("sdu-api-unauthorized")));
+
+    expect(hook.result.current.user).toBeNull();
+    expect(localStorage.getItem("sdu.token")).toBeNull();
   });
 });

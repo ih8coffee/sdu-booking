@@ -11,6 +11,12 @@ const STATUSES = ["pending", "confirmed", "rejected", "cancelled"];
 
 export default function Manage() {
   const { all, loading, error, setStatus } = useBookings();
+  const [notice, setNotice] = useState(null);
+
+  const change = async (id, status) => {
+    const result = await setStatus(id, status);
+    setNotice(result.ok ? null : result.error);
+  };
   const [filter, setFilter] = useState("pending");
   const [query, setQuery] = useState("");
 
@@ -30,10 +36,7 @@ export default function Manage() {
   return (
     <section>
       <h2>Manage bookings</h2>
-      <p className="muted">
-        All bookings from the backend plus reservations made in this app. Only reservations made in
-        this app can be approved, rejected or cancelled, because the backend is read-only.
-      </p>
+      <p className="muted">Approve or reject pending requests, or cancel a confirmed booking.</p>
 
       <div className="stats">
         {STATUSES.map((s, i) => (
@@ -63,6 +66,7 @@ export default function Manage() {
       </div>
 
       <Status error={error} />
+      {notice && <div className="notice no">{notice}</div>}
       {loading && <SkeletonList count={4} />}
       {!loading && rows.length === 0 && <p className="muted">No bookings match.</p>}
       {rows.length > 0 && (
@@ -73,7 +77,7 @@ export default function Manage() {
                 <th>Room</th>
                 <th>When</th>
                 <th>Requested by</th>
-                <th>Source</th>
+                <th>Reason</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -86,27 +90,26 @@ export default function Manage() {
                   </td>
                   <td>{fmtWhen(b.start, b.end)}</td>
                   <td>{b.userLogin || <span className="muted">unknown</span>}</td>
-                  <td>
-                    <span className="muted">{b.source === "server" ? "Backend" : "This app"}</span>
+                  <td title={b.requestReason || undefined}>
+                    {b.requestReason ? <span className="reason-cell">{b.requestReason}</span> : <span className="muted">—</span>}
                   </td>
                   <td>
                     <StatusBadge status={b.status} />
                   </td>
                   <td>
-                    {b.source === "local" && b.status === "pending" && (
+                    {b.status === "pending" && (
                       <span className="slot-actions">
-                        <button onClick={() => setStatus(b.id, "confirmed")}>Approve</button>
-                        <button className="secondary" onClick={() => setStatus(b.id, "rejected")}>
+                        <button onClick={() => change(b.id, "confirmed")}>Approve</button>
+                        <button className="secondary" onClick={() => change(b.id, "rejected")}>
                           Reject
                         </button>
                       </span>
                     )}
-                    {b.source === "local" && b.status === "confirmed" && (
-                      <button className="secondary" onClick={() => setStatus(b.id, "cancelled")}>
+                    {b.status === "confirmed" && (
+                      <button className="secondary" onClick={() => change(b.id, "cancelled")}>
                         Cancel
                       </button>
                     )}
-                    {b.source === "server" && <span className="muted small">read-only</span>}
                   </td>
                 </Reveal>
               ))}

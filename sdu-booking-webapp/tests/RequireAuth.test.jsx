@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider } from "../src/auth/AuthContext.jsx";
 import RequireAuth from "../src/components/RequireAuth.jsx";
+import { STAFF, STUDENT, fakeToken, saveSession, stubLoginBackend } from "./fakeLogin.js";
 
-const STUDENT = { login: "240107001", name: "Student 240107001", role: "student" };
-const STAFF = { login: "staff01", name: "Staff 01", role: "staff" };
+beforeEach(() => {
+  stubLoginBackend();
+});
 
 function LoginStub() {
   const { state } = useLocation();
@@ -13,7 +15,7 @@ function LoginStub() {
 }
 
 function renderAt(path, user) {
-  if (user) localStorage.setItem("sdu.user", JSON.stringify(user));
+  if (user) saveSession(user);
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AuthProvider>
@@ -53,19 +55,35 @@ describe("RequireAuth", () => {
     expect(screen.getByText("login page (came from /manage)")).toBeTruthy();
   });
 
-  it("lets any logged-in user into a normal page", () => {
+  it("lets any logged-in user into a normal page", async () => {
     renderAt("/rooms", STUDENT);
-    expect(screen.getByText("rooms page")).toBeTruthy();
+    expect(await screen.findByText("rooms page")).toBeTruthy();
   });
 
-  it("blocks a student from a staff-only page", () => {
+  it("waits for the backend to confirm a saved session before showing the page", async () => {
+    renderAt("/rooms", STUDENT);
+    expect(screen.getByText(/checking your session/i)).toBeTruthy();
+    expect(screen.queryByText("rooms page")).toBeNull();
+    expect(await screen.findByText("rooms page")).toBeTruthy();
+  });
+
+  it("sends the user to /login when the backend says the saved session is dead", async () => {
+    const token = fakeToken(STUDENT);
+    localStorage.setItem("sdu.token", token);
+    stubLoginBackend({ revoked: new Set([token]) });
+    renderAt("/rooms");
+    expect(await screen.findByText(/login page/)).toBeTruthy();
+    expect(localStorage.getItem("sdu.token")).toBeNull();
+  });
+
+  it("blocks a student from a staff-only page", async () => {
     renderAt("/manage", STUDENT);
-    expect(screen.getByText("Staff only")).toBeTruthy();
+    expect(await screen.findByText("Staff only")).toBeTruthy();
     expect(screen.queryByText("manage page")).toBeNull();
   });
 
-  it("lets staff into a staff-only page", () => {
+  it("lets staff into a staff-only page", async () => {
     renderAt("/manage", STAFF);
-    expect(screen.getByText("manage page")).toBeTruthy();
+    expect(await screen.findByText("manage page")).toBeTruthy();
   });
 });

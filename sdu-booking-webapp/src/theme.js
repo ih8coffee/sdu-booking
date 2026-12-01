@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 
-// saved choice "light" | "dark", otherwise the OS setting (<html data-theme>)
 const KEY = "sdu.theme";
 const QUERY = "(prefers-color-scheme: dark)";
 

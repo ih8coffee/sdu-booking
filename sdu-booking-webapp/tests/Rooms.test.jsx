@@ -23,9 +23,7 @@ async function renderRooms() {
   await screen.findByText(/ of 4 rooms/);
 }
 
-// room cards are the level-3 headings
 const shown = () => screen.queryAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-// [0] building, [1] minimum capacity
 const selects = () => screen.getAllByRole("combobox");
 const search = (text) =>
   fireEvent.change(screen.getByPlaceholderText("Search by room name"), { target: { value: text } });
@@ -80,7 +78,7 @@ describe("Rooms page", () => {
     fireEvent.click(chip("Computers"));
     expect(shown()).toEqual(["G108"]);
 
-    fireEvent.click(chip("Computers")); // toggle off
+    fireEvent.click(chip("Computers"));
     expect(shown()).toHaveLength(4);
 
     fireEvent.click(chip("Projector"));

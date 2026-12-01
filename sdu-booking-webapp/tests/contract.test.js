@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as mock from "../src/mockData.js";
 
-// shapes from DATA_STRUCTURE.md, checked on the mock data and on the real backend if it's running
-
 const DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const STATUSES = ["pending", "confirmed", "rejected", "cancelled"];
 
@@ -64,10 +62,8 @@ describe("mock data follows the documented shapes", () => {
 
 const CONFIGURED = (import.meta.env.VITE_API_URL || "http://localhost:8000/api").replace(/\/$/, "");
 
-// localhost can resolve to ::1 while the server only listens on 127.0.0.1
 const CANDIDATES = [...new Set([CONFIGURED, CONFIGURED.replace("//localhost", "//127.0.0.1")])];
 
-// no AbortSignal, jsdom's version breaks fetch on node 24+
 const withTimeout = (promise, ms) =>
   new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`no answer after ${ms}ms`)), ms);
@@ -99,7 +95,6 @@ if (!live) {
   console.warn(`[contract] live backend tests skipped, could not reach the backend:\n  ${found.reasons.join("\n  ")}`);
 }
 
-// skipped when the backend isn't running
 describe.skipIf(!live)("live backend follows the documented shapes", () => {
   const get = async (path) => {
     const res = await fetch(`${BASE}${path}`);

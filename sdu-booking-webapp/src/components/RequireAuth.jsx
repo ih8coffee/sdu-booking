@@ -1,10 +1,11 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.jsx";
 
-// role="staff" restricts the page to staff
 export default function RequireAuth({ role, children }) {
-  const { user } = useAuth();
+  const { user, checking } = useAuth();
   const location = useLocation();
+
+  if (checking) return <p className="muted">Checking your session…</p>;
 
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;

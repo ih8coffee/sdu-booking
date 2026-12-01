@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayKey, fmtDate, fmtDateTime, fmtTime, fmtWhen } from "../src/format.js";
 
-// the backend sends naive local times like this
 const START = "2026-11-03T09:30";
 const END = "2026-11-03T10:20";
 

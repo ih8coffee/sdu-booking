@@ -49,3 +49,7 @@ test output says why (for example `ECONNREFUSED`, or a wrong `VITE_API_URL`). It
 The suite passes on Node 18, 20, 22, 24 and 25.
 
 TLDR: If youre on anything but the aformentioned node versions, vitests will fail because cthulhu.
+
+## AI Disclaimer
+
+AI assistance has been used to build unit tests and to clean up duplicate functions, scripts, stylesheets, and redundant code.
