@@ -1,19 +1,15 @@
 from django.db import models
 
-
-class Login(models.Model):
-    login = models.CharField(max_length = 9)
-    result = models.IntegerField()
-    role = models.CharField(max_length = 20)
+class Session(models.Model):
+    jti = models.CharField(max_length = 64, unique = True)
+    login = models.CharField(max_length = 64)
+    role = models.CharField(max_length = 16)
     name = models.CharField(max_length = 64)
+    createdAt = models.DateTimeField(auto_now_add = True)
     
-    def toJSON(self):
-        return {
-            "result": self.result,
-            "login": self.login,
-            "role": self.role,
-            "name": self.name,
-        }
+    def isStaff(self):
+        return self.role == "staff"
+
 
 class Room(models.Model):
     name = models.CharField(max_length = 16)
@@ -50,7 +46,12 @@ class Slot(models.Model):
         return f"{self.room.name} {self.start}"
         
     def available(self):
-        return self.room.bookable
+        if not self.room.bookable:
+            return False
+        for booking in self.bookings.all():
+            if booking.status in Booking.ACTIVE:
+                return False
+        return True
     
     def toJSON(self):
         return {
@@ -64,6 +65,7 @@ class Slot(models.Model):
 class Booking(models.Model):
     PENDING, CONFIRMED, REJECTED, CANCELLED = "pending", "confirmed", "rejected", "cancelled"
     STATUSES = [(PENDING, PENDING), (CONFIRMED, CONFIRMED), (REJECTED, REJECTED), (CANCELLED, CANCELLED)]
+    ACTIVE = [PENDING, CONFIRMED]
     
     room = models.ForeignKey(Room, on_delete = models.CASCADE, related_name = "bookings")
     slot = models.ForeignKey(Slot, on_delete = models.CASCADE, related_name = "bookings")
@@ -71,14 +73,22 @@ class Booking(models.Model):
     requestReason = models.CharField(max_length = 500, blank = True, default = "")
     userLogin = models.CharField(max_length = 64)
     
-    def toJSON(self):
+    def toJSON(self, detailed = False):
+        requestReason = None
+        userLogin = None
+        if detailed:
+            requestReason = self.requestReason
+            userLogin = self.userLogin
+        
         return {
             "id": self.id,
             "roomId": self.room.id,
             "roomName": self.room.name,
             "start": self.slot.start.strftime("%Y-%m-%dT%H:%M"),
             "end": self.slot.end.strftime("%Y-%m-%dT%H:%M"),
-            #"requestReason" : self.requestReason,
             "status": self.status,
+            "requestReason": requestReason,
+            "userLogin": userLogin
         }
+    
     
