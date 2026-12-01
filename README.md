@@ -27,7 +27,7 @@ If you see that backend is not responding, while running, you may have selected 
 Press CTRL + C to deselect it and django will continue working.
 
 ## Automated tests
-In the backend repository:  
+In the backend directory:  
 `
 python manage.py test
 `  
@@ -45,3 +45,6 @@ npm test
 | Myrzatayev Nuraly | Login system and backend login tests |
 | Eralp Sengoz | Frontend part |
 | Orynbassar Nurpeiis | Milestone 3 pdf documentation and class Diagram |
+
+## AI disclaimer
+AI assistance was used by Eralp in the frontend to clean up duplicate files/functions/scripts/stylesheets, and to write tests.
