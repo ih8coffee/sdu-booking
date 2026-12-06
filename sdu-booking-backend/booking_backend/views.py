@@ -1,16 +1,19 @@
-import json
+import json, os, resend, jwt, time, uuid, logging
 
 from django.conf import settings
 from django.db import transaction
 from django.http import JsonResponse, QueryDict
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+from resend.exceptions import ResendError
+from decouple import config
 
 from .models import Booking, Room, Slot, Session
 from .sdu_api import *
+from .notifications import *
 
-import jwt
-import time
-import uuid
+log = logging.getLogger(__name__)
 
 def error(errorMessage, statusCode):
     return JsonResponse({"error": errorMessage}, status = statusCode)
@@ -195,9 +198,15 @@ def createBooking(request):
             status = Booking.PENDING
             
         bookingCreated = Booking.objects.create(room = slot.room, slot = slot, status = status, requestReason = reason, userLogin = user.login)
-
+    notify(bookingCreated)
     return JsonResponse(bookingCreated.toJSON(True), status = 201)
     
+
+def notify(booking):
+    notifMaster = NotificationMaster()
+    email = EmailListener(log)
+    notifMaster.add_observer(email)
+    notifMaster.set_notifiation([booking.status,f"Your booking of {booking.room.name} at {booking.slot.start.strftime("%Y-%m-%dT%H:%M")} - {booking.slot.end.strftime("%Y-%m-%dT%H:%M")} is now {booking.status}."])
 
 @csrf_exempt
 def bookingDetail(request, booking_id):
@@ -230,4 +239,5 @@ def bookingDetail(request, booking_id):
 
     booking.status = status
     booking.save()
+    notify(booking)
     return JsonResponse(booking.toJSON(True))
