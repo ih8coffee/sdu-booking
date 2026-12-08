@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
 import json, os, resend, jwt, time, uuid, logging
+from django.conf import settings
+from decouple import config
 
 class ObserverEmail(ABC):
     @abstractmethod
@@ -39,13 +41,13 @@ class NotificationMaster(Subject):
         self.notification = new_notification
         self.notify_observers()
 
-class EmailListener(Observer):
+class EmailListener(ObserverEmail):
     def __init__(self,log):
         self.log = log
         self.key = config("RESEND_API_KEY", default="")
-        if not key:
+        if not self.key:
             return
-        resend.api_key = key
+        resend.api_key = self.key
         self.notification = ""
 
     def update(self, notification):
@@ -59,7 +61,7 @@ class EmailListener(Observer):
         except Exception:
             self.log.exception("notification failed for booking %s", booking.id)
 
-class MobileListener(Observer):
+class MobileListener(ObserverEmail):
     def __init__(self):
         pass
     def update(self, notification):
